@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Launches a tiny local HTTP server (needed because browsers block module/GLTF
-# loading over file://) and opens the demo in the default browser.
+# loading over file://) and opens the game in the default browser.
 
 cd "$(dirname "$0")"
 
