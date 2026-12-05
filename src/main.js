@@ -37,7 +37,7 @@ import {
   ROOMS, RESPAWN_DELAY, SPAWN_PROTECTION, HP_REGEN_DELAY, HP_REGEN_RATE, DEATH_BOUNDARY_Y,
   MOVE_SPEED, SPRINT_MULTIPLIER, CROUCH_SPEED_MULTIPLIER, ADS_SPEED_MULTIPLIER,
   LEAN_ANGLE, LEAN_OFFSET, BOB_PROFILES, BOB_SMOOTHING, FAKE_SCOPE_FOV, BASE_MOUSE_SENSITIVITY,
-  GRAPHICS_PROFILES, STAND_HEIGHT,
+  GRAPHICS_PROFILES, STAND_HEIGHT, PLAYER_RADIUS,
 } from './config/game.js';
 import { WEAPON_BY_ID } from './config/weapons.js';
 import { HEAVY_ARMOR_HP } from './config/specials.js';
@@ -196,11 +196,7 @@ function placeDummies() {
   world.extraColliders.length = 0;
   const def = world.state.mapDef;
   if (!def) return;
-  const spots = [];
-  (def.dummies || []).forEach(([x, y, z]) => {
-    const g = world.groundBelow(x, y + 2, z, 10);
-    if (g !== null) spots.push(new THREE.Vector3(x, g, z));
-  });
+  const spots = world.state.dummySpots.map((p) => p.clone());
   if (spots.length === 0 && world.state.spawnPoints.length) {
     // No (valid) configured spots: line a few up in front of a spawn point.
     const base = world.state.spawnPoints[0];
@@ -918,6 +914,13 @@ function updateMovement(delta) {
   if (!G.alive) return { moving: false, sprinting: false };
   _wish.multiplyScalar(speed);
   const result = controller.update(delta, _wish, { collider: world.collider, wantCrouch: canMove && crouchKey });
+  if (world.clampToPlayArea(controller.position, PLAYER_RADIUS + 0.1)) {
+    // Invisible map boundary: kill the velocity pushing us outward.
+    const b = world.state.bounds;
+    const p = controller.position;
+    if ((p.x <= b.min.x + PLAYER_RADIUS + 0.11 && controller.velocity.x < 0) || (p.x >= b.max.x - PLAYER_RADIUS - 0.11 && controller.velocity.x > 0)) controller.velocity.x = 0;
+    if ((p.z <= b.min.z + PLAYER_RADIUS + 0.11 && controller.velocity.z < 0) || (p.z >= b.max.z - PLAYER_RADIUS - 0.11 && controller.velocity.z > 0)) controller.velocity.z = 0;
+  }
   if (result.landed) {
     const dmg = fallDamage(result.fallDistance, G.special, G.armor > 0);
     if (result.fallDistance > 1.2) audio.land(result.fallDistance / 2);

@@ -168,15 +168,37 @@ export class CharacterController {
     if (wasGrounded && wantedH > 1e-5) {
       const gotH = Math.hypot(this.position.x - this._start.x, this.position.z - this._start.z);
       if (gotH < wantedH * 0.7) {
-        const alt = this._tmpA.copy(this._start);
-        this._move(alt, 0, STEP_HEIGHT, 0, collider);
-        this._move(alt, v.x * dt, 0, v.z * dt, collider);
-        const altContact = this._move(alt, 0, -STEP_HEIGHT - 0.05, 0, collider);
-        const altH = Math.hypot(alt.x - this._start.x, alt.z - this._start.z);
-        if (altContact.floor && altH > gotH + 1e-4 && alt.y - this._start.y <= STEP_HEIGHT + 0.01) {
-          this.position.copy(alt);
-          Object.assign(contact, { floor: true, ceiling: false });
-          contact.normal.set(0, 1, 0);
+        // Probe with this substep's movement first. If that gains nothing, probe
+        // a little further: a capsule's round bottom has to get partly over a
+        // ledge's edge before it can rest on it, and one substep (~4 cm) isn't
+        // enough to clear the lip at the top of a ramp or a curb.
+        const tryStep = (dist, minRise, lift) => {
+          const alt = this._tmpA.copy(this._start);
+          const k = dist / wantedH;
+          this._move(alt, 0, lift, 0, collider);
+          // Forward in <=10 cm increments so a long probe can't tunnel through a thin wall.
+          const parts = Math.max(1, Math.ceil(dist / 0.1));
+          for (let n = 0; n < parts; n++) this._move(alt, (v.x * dt * k) / parts, 0, (v.z * dt * k) / parts, collider);
+          const altContact = this._move(alt, 0, -lift - 0.05, 0, collider);
+          const altH = Math.hypot(alt.x - this._start.x, alt.z - this._start.z);
+          const rise = alt.y - this._start.y;
+          if (altContact.floor && altH > gotH + 1e-4 && rise >= minRise && rise <= STEP_HEIGHT + 0.01) {
+            this.position.copy(alt);
+            Object.assign(contact, { floor: true, ceiling: false });
+            contact.normal.set(0, 1, 0);
+            return true;
+          }
+          return false;
+        };
+        // A full-height lift fails under a low lintel (a doorway threshold), so
+        // retry with a small lift before giving up.
+        const progressed = () => Math.hypot(this.position.x - this._start.x, this.position.z - this._start.z) >= wantedH * 0.3;
+        const plain = (lift) => tryStep(wantedH, -Infinity, lift) && progressed();
+        if (!plain(STEP_HEIGHT) && !plain(0.2) && Math.abs(contact.normal.y) > 0.02) {
+          // Blocked by an edge (not a flat wall): probe further forward.
+          outer: for (const lift of [STEP_HEIGHT, 0.2]) {
+            for (const d of [0.14, 0.27, PLAYER_RADIUS]) if (d > wantedH && tryStep(d, 0.03, lift)) break outer;
+          }
         }
       }
     }
@@ -212,8 +234,9 @@ export class CharacterController {
         if (into < 0) v.addScaledVector(contact.normal, -into);
       }
     }
-    if (onFloor && contact.normal.lengthSq() > 0 && Math.abs(contact.normal.y) < 0.98) {
-      // Remove velocity going into walls while grounded too.
+    if (onFloor && contact.normal.lengthSq() > 0 && Math.abs(contact.normal.y) < FLOOR_NORMAL_Y) {
+      // Remove velocity going into walls while grounded too. (Only for walls:
+      // doing this for a walkable slope's normal cancelled all uphill movement.)
       const n = this._tmpB.set(contact.normal.x, 0, contact.normal.z);
       if (n.lengthSq() > 1e-6) {
         n.normalize();

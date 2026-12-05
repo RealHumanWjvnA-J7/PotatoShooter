@@ -71,6 +71,7 @@ src/
     modes.js            teams, forced loadouts, scoring, win checks, vote tallying
   core/               settings (persisted), input, procedural audio, asset loading
   world/              map loading + BVH collider, spawn validation/sampling,
+                      props (containers, barriers, crates, pipes, ramps),
                       capsule character controller, effects, target dummies,
                       remote player avatars (interpolated)
   player/weapons.js   viewmodels, animation, firing, reloading, ADS
@@ -84,7 +85,8 @@ database.rules.json   Firebase Realtime Database security rules
 ### Adding things
 
 - **Weapon:** add an entry to `src/config/weapons.js` and drop a `.glb` in `assets/`. Animations named `fire`/`shoot`, `reload`, `inspect` and `pump`/`bolt` are picked up automatically. Without a reload clip you get a procedural one.
-- **Map:** add an entry to `src/config/maps.js`. Spawn points are optional: the game samples valid spawns from the geometry, and rejects configured ones that are inside walls or over a void (with a console warning).
+- **Map:** add an entry to `src/config/maps.js` and drop a `.glb` in `assets/`. Pick `scale` so the map's doorways are at least 2 m tall: the player is 1.92 m standing. Spawn points are optional: the game samples valid spawns from the geometry, and rejects configured ones that are inside walls or over a void (with a console warning). An invisible boundary at the map's edge stops players walking off it.
+- **Cover:** maps can place code-built props (`container`, `barrier`, `crates`, `pipes`, `ramp`) in their `props` list. Each prop is dropped onto the terrain and gets full collision. Ramps measure the ground and always meet it. See `src/world/props.js`.
 - **Mode:** add numbers to `src/config/modes.js` and rules to `src/game/modes.js` (`buildRoundSetup`, `resolveTeam`, `forcedLoadout`, `scoreForKill`, `checkWin`), plus tests.
 
 ### Networking model
@@ -101,8 +103,13 @@ database.rules.json   Firebase Realtime Database security rules
 The game was rewritten from a few monolithic files into the modules above. Highlights:
 
 **Bugs fixed**
-- **Map scale and spawns.** Maps were loaded at scale 0.11, which shrank them to about 24 m across while spawn points were in full-size coordinates. Players spawned in mid-air and fell out of the world. Maps now load at scale 1. Spawn points are validated against the collider, and replacements are sampled when they're bad. None of Construction's 7 old hand-placed spawns matched the current map file, so that map now uses sampled spawns only.
-- **Collision.** Character movement now uses a capsule controller against a BVH of the whole map, with step-up, ground snapping and wall sliding. The old movement used a few raycasts per frame against every mesh, which let you clip through thin geometry and edges.
+- **Maps.** Both maps were loaded at scale 0.11, a placeholder ("adjust once it's been walked in-engine"), while spawn points were in full-size coordinates, so players spawned in mid-air and fell out of the world. Each map now has a scale measured so its doorways fit the player:
+  - **Construction is 0.5.** It was modelled about twice too big: its cars were 4 m tall.
+  - **House is 1.75.** Its doorways were 1.15 m tall.
+
+  The original spawn points are kept, converted to world units and checked against the geometry. More spawns are sampled from the map to fill gaps.
+- **Map layout.** Half of Construction was an empty field, a pure sniper alley. It now has a container yard (with tunnels and a roof you can climb by ramp) around the King of the Hill zone, cover along the ridge that overlooks it, and a ramp up the cliff. There's also a barrier field and storage areas. The House lawn got cover too, and its King of the Hill zone is on the patio roof.
+- **Collision.** Character movement now uses a capsule controller against a BVH of the whole map, with step-up, ground snapping and wall sliding. The old movement used a few raycasts per frame against every mesh, which let you clip through thin geometry and edges. You can walk up slopes up to 53° and over ledges up to 0.45 m, including door thresholds under low lintels and the lip at the top of a ramp.
 - **Kill credit.** Kills went to whoever's *name* matched, so duplicate names stole kills. They now go by uid. Shotgun pellets no longer send up to 12 separate network events.
 - **Friendly fire** in team modes is blocked by both shooter and victim.
 - **Events.** Each event used to be deleted by whichever client saw it first, so other players could miss hits and deaths. Joining also replayed any leftovers. Events now expire by server time, so every client sees each one exactly once.

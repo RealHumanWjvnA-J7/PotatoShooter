@@ -12,6 +12,7 @@ import { loadGLTF } from '../core/assets.js';
 import { settings } from '../core/settings.js';
 import { GRAPHICS_PROFILES, STAND_HEIGHT, PLAYER_RADIUS } from '../config/game.js';
 import { capsuleFits } from './physics.js';
+import { buildProps } from './props.js';
 import { hashString } from '../game/modes.js';
 
 const SUN_DIR = new THREE.Vector3(0.45, 0.75, 0.25).normalize();
@@ -99,7 +100,7 @@ function disposeObject(root) {
     if (o.geometry) o.geometry.dispose();
     const mats = o.material ? (Array.isArray(o.material) ? o.material : [o.material]) : [];
     mats.forEach((m) => {
-      Object.values(m).forEach((val) => { if (val && val.isTexture) val.dispose(); });
+      Object.values(m).forEach((val) => { if (val && val.isTexture && !val.userData.keep) val.dispose(); });
       m.dispose();
     });
   });
@@ -133,6 +134,7 @@ export function createWorld(renderer) {
     collider: null, // THREE.Mesh with geometry.boundsTree
     bounds: new THREE.Box3(),
     spawnPoints: [],
+    dummySpots: [],
     hill: null,
   };
 
@@ -197,7 +199,7 @@ export function createWorld(renderer) {
       if (p) out.push(p); else rejected++;
     });
     if (rejected) console.warn(`[world] ${mapDef.id}: ${rejected} configured spawn point(s) have no floor under them or are inside geometry - ignored. Update spawnPoints in src/config/maps.js.`);
-    if (out.length >= 6) return out;
+    if (out.length >= 14) return out;
 
     // Sample extra spawns from the geometry, deterministically per map so every
     // client derives the same list (and the same KOTH hill).
@@ -206,7 +208,7 @@ export function createWorld(renderer) {
     const size = new THREE.Vector3(); b.getSize(size);
     const shrink = 0.12;
     const down = new THREE.Vector3(0, -1, 0);
-    for (let i = 0; i < 600 && out.length < 16; i++) {
+    for (let i = 0; i < 800 && out.length < 14; i++) {
       const x = b.min.x + size.x * (shrink + rng() * (1 - 2 * shrink));
       const z = b.min.z + size.z * (shrink + rng() * (1 - 2 * shrink));
       // Collect every surface in this column, prefer the lowest walkable one
@@ -221,11 +223,21 @@ export function createWorld(renderer) {
         if (!hit.face || hit.face.normal.y < 0.75) continue;
         const feet = new THREE.Vector3(x, hit.point.y + 0.02, z);
         if (out.some((p) => p.distanceToSquared(feet) < 36)) break;
+        if (mapDef.hill && Math.hypot(x - mapDef.hill[0], z - mapDef.hill[2]) < 8) break;
         if (capsuleFits(state.collider, feet, STAND_HEIGHT + 0.3, PLAYER_RADIUS + 0.15)) { out.push(feet); }
         break;
       }
     }
     if (out.length === 0) out.push(new THREE.Vector3((b.min.x + b.max.x) / 2, b.max.y + 2, (b.min.z + b.max.z) / 2));
+    return out;
+  }
+
+  function computeDummySpots(mapDef) {
+    const out = [];
+    (mapDef.dummies || []).forEach(([x, y, z]) => {
+      const g = groundBelow(x, y + 2, z, 10);
+      if (g !== null) out.push(new THREE.Vector3(x, g, z));
+    });
     return out;
   }
 
@@ -255,7 +267,8 @@ export function createWorld(renderer) {
       state.mapDef = mapDef;
       useFallbackGround();
       state.spawnPoints = computeSpawns({ ...mapDef, spawnPoints: [] });
-      state.hill = computeHill(mapDef);
+      state.hill = computeHill({ ...mapDef, hill: null });
+      state.dummySpots = [];
       return false;
     }
 
@@ -273,17 +286,45 @@ export function createWorld(renderer) {
       if (o.isMesh) {
         o.castShadow = true;
         o.receiveShadow = true;
-        o.matrixAutoUpdate = false;
       }
     });
+    // Compute every local matrix from position/rotation/scale FIRST, then freeze
+    // the static level. (Freezing before the first update left each mesh with an
+    // identity matrix, so every part collapsed onto its parent's origin.)
     root.updateMatrixWorld(true);
-    scene.add(root);
-    state.mapRoot = root;
+    const mapBox = new THREE.Box3().setFromObject(root);
+
+    // Props (cover, containers, ...) are placed in world units and dropped onto
+    // the map, so build the map's collider first, then one for everything.
+    const level = new THREE.Group();
+    level.name = `map:${mapDef.id}`;
+    level.add(root);
+    if (mapDef.props && mapDef.props.length) {
+      setCollider(root);
+      const top = mapBox.max.y + 5;
+      const groundAt = (x, z) => {
+        const hit = raycast(new THREE.Vector3(x, top, z), new THREE.Vector3(0, -1, 0), top - mapBox.min.y + 10);
+        return hit && hit.face && hit.face.normal.y > 0.5 ? hit.point.y : null;
+      };
+      level.add(buildProps(mapDef.props, groundAt));
+    }
+    level.updateMatrixWorld(true);
+    const playBox = mapBox.clone();
+    if (mapDef.playArea) {
+      const [x0, z0, x1, z1] = mapDef.playArea;
+      playBox.min.x = Math.min(x0, x1); playBox.max.x = Math.max(x0, x1);
+      playBox.min.z = Math.min(z0, z1); playBox.max.z = Math.max(z0, z1);
+    }
+    level.traverse((o) => { o.matrixAutoUpdate = false; });
+    scene.add(level);
+    state.mapRoot = level;
     state.mapDef = mapDef;
 
-    setCollider(root);
+    setCollider(level);
+    state.bounds.copy(playBox); // the playable area: spawn sampling, KOTH hill, movement boundary
     state.spawnPoints = computeSpawns(mapDef);
     state.hill = computeHill(mapDef);
+    state.dummySpots = computeDummySpots(mapDef);
 
     const skyCfg = mapDef.sky || {};
     scene.remove(sky);
@@ -349,6 +390,20 @@ export function createWorld(renderer) {
     }
   }
 
+  /**
+   * Keeps a position inside the playable area (an invisible boundary that only
+   * affects movement, never bullets). Returns true if it had to push back.
+   */
+  function clampToPlayArea(pos, margin = 0.5) {
+    const b = state.bounds;
+    if (b.isEmpty()) return false;
+    const x = Math.min(Math.max(pos.x, b.min.x + margin), b.max.x - margin);
+    const z = Math.min(Math.max(pos.z, b.min.z + margin), b.max.z - margin);
+    if (x === pos.x && z === pos.z) return false;
+    pos.x = x; pos.z = z;
+    return true;
+  }
+
   function setColliderDebugVisible(on) {
     if (!state.collider) return;
     if (on && !state.collider.parent) scene.add(state.collider);
@@ -357,7 +412,7 @@ export function createWorld(renderer) {
 
   return {
     scene, sun, state, raycast, loadMap, applyGraphics, update, extraColliders,
-    groundBelow, setColliderDebugVisible,
+    groundBelow, setColliderDebugVisible, clampToPlayArea,
     get collider() { return state.collider; },
   };
 }
