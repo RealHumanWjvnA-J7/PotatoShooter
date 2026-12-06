@@ -8,7 +8,9 @@ A browser multiplayer FPS built with three.js and Firebase. Pick a Special, pick
 ./start.sh
 ```
 
-That starts a local static server on http://localhost:8642 and opens it. Without the script you can run `python3 -m http.server 8642` or `npm start`. Browsers block ES modules and model loading over `file://`, so you do need a server.
+That starts a local static server on http://localhost:8642 and opens it. Without the script you can run `python3 serve.py` or `npm start`. Browsers block ES modules and model loading over `file://`, so you do need a server.
+
+`serve.py` is Python's built-in server with browser caching switched off. Plain `python3 -m http.server` lets the browser keep old copies of the scripts after you update, so you can end up running a mix of old and new code. If the game looks wrong after an update, hard-refresh (Ctrl+Shift+R, or Cmd+Shift+R on a Mac) and check the version in the bottom-right corner of the main menu.
 
 Deploying works on any static host, GitHub Pages included. Upload the repository as-is.
 

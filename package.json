@@ -1,11 +1,11 @@
 {
   "name": "potatoshooter",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "private": true,
   "description": "Browser multiplayer FPS built on three.js + Firebase.",
   "type": "module",
   "scripts": {
-    "start": "python3 -m http.server 8642",
+    "start": "python3 serve.py 8642",
     "test": "node --test tests/*.test.js"
   }
 }

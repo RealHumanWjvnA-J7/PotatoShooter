@@ -37,7 +37,7 @@ import {
   ROOMS, RESPAWN_DELAY, SPAWN_PROTECTION, HP_REGEN_DELAY, HP_REGEN_RATE, DEATH_BOUNDARY_Y,
   MOVE_SPEED, SPRINT_MULTIPLIER, CROUCH_SPEED_MULTIPLIER, ADS_SPEED_MULTIPLIER,
   LEAN_ANGLE, LEAN_OFFSET, BOB_PROFILES, BOB_SMOOTHING, FAKE_SCOPE_FOV, BASE_MOUSE_SENSITIVITY,
-  GRAPHICS_PROFILES, STAND_HEIGHT, PLAYER_RADIUS,
+  GRAPHICS_PROFILES, STAND_HEIGHT, PLAYER_RADIUS, BUILD,
 } from './config/game.js';
 import { WEAPON_BY_ID } from './config/weapons.js';
 import { HEAVY_ARMOR_HP } from './config/specials.js';
@@ -1184,6 +1184,7 @@ window.addEventListener('error', (e) => hud.log(`${e.message}`, 'err'));
 window.addEventListener('unhandledrejection', (e) => hud.log(`${e.reason && e.reason.message ? e.reason.message : e.reason}`, 'warn'));
 
 async function boot() {
+  document.getElementById('build-tag').textContent = `v${BUILD}`;
   frame();
   const tracker = createProgressTracker(screens.setLoading);
   const mapDef = MAP_BY_ID[DEFAULT_MAP_ID];

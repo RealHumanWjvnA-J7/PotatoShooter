@@ -6,12 +6,14 @@ cd "$(dirname "$0")"
 
 PORT=8642
 
+# serve.py is python's http.server with caching turned off, so the browser
+# always loads the current files after you update the game.
 if command -v python3 >/dev/null 2>&1; then
-  SERVE_CMD="python3 -m http.server $PORT"
-elif command -v python >/dev/null 2>&1; then
-  SERVE_CMD="python -m http.server $PORT"
+  SERVE_CMD="python3 serve.py $PORT"
+elif command -v python >/dev/null 2>&1 && python -c 'import sys; sys.exit(sys.version_info[0] < 3)'; then
+  SERVE_CMD="python serve.py $PORT"
 elif command -v npx >/dev/null 2>&1; then
-  SERVE_CMD="npx --yes http-server -p $PORT"
+  SERVE_CMD="npx --yes http-server -c-1 -p $PORT"
 else
   echo "No python3, python, or npx found. Install one of these to run the local server."
   exit 1

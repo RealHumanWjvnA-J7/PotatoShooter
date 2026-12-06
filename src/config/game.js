@@ -2,6 +2,10 @@
 // CORE GAME TUNING
 // -----------------------------------------------------------------------------
 
+/** Shown in the corner of the main menu - bump it with each release so it's
+ *  obvious which version a browser is actually running. */
+export const BUILD = '2.1.0 · maps fix';
+
 export const ROOMS = ['Server 1', 'Server 2', 'Server 3', 'Server 4', 'Server 5'];
 
 // Health / respawn
